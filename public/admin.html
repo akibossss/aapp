@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:dark}body{background:#0B0F19;color:#F2F4F8;font:16px sans-serif;max-width:640px;margin:auto;padding:20px}input,button{font:inherit;padding:12px;margin:4px 0;border-radius:8px;border:1px solid #445}input{width:100%;box-sizing:border-box;background:#121A2D;color:#F2F4F8}button{background:#FFB547;color:#0B0F19}div.c{background:#121A2D;padding:12px;margin:8px 0;border-radius:12px;overflow-wrap:anywhere}</style>
+<title>LA-TV admin</title>
+<h1>Admin</h1><form id="f"><input type="password" id="k" placeholder="Admin ključ"><button>Prijavi se / osvježi</button></form><p id="sum"></p><div id="list"></div>
+<script>
+const $ = id => document.getElementById(id);
+async function load(body) {
+  const r = await fetch("/api/admin", { method: body ? "POST" : "GET", headers: { authorization: "Bearer " + $("k").value }, body: body && JSON.stringify(body) });
+  if (!r.ok) return $("sum").textContent = "Pristup odbijen ili greška (" + r.status + ")";
+  const all = await r.json();
+  $("sum").textContent = `Uređaja: ${all.length} · aktivnih 24 h: ${all.filter(d => Date.now() - d.seen < 864e5).length} · lista: ${all.reduce((n, d) => n + d.playlists.length, 0)}`;
+  $("list").replaceChildren(...all.map(d => {
+    const e = document.createElement("div"), b = document.createElement("button"); e.className = "c";
+    b.textContent = d.blocked ? "Odblokiraj" : "Blokiraj";
+    b.onclick = () => load({ id: d.id, blocked: !d.blocked });
+    e.append(`${d.name} · ${d.tv ? "TV" : "telefon"} · v${d.version} · ${new Date(d.seen).toLocaleString()} · liste (${d.playlists.length}): ${d.playlists.join(", ")} `, b);
+    return e;
+  }));
+}
+$("f").onsubmit = e => { e.preventDefault(); load(); };
+</script>

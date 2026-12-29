@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:dark}body{background:#0B0F19;color:#F2F4F8;font:16px sans-serif;max-width:640px;margin:auto;padding:20px}input,button{font:inherit;padding:12px;margin:4px 0;border-radius:8px;border:1px solid #445}input{width:100%;box-sizing:border-box;background:#121A2D;color:#F2F4F8}button{background:#FFB547;color:#0B0F19}div.c{background:#121A2D;padding:12px;margin:8px 0;border-radius:12px;overflow-wrap:anywhere}</style>
+<title>LA-TV portal</title>
+<h1>LA-TV portal</h1>
+<p id="msg"></p>
+<form id="pair"><p>U aplikaciji otvorite Postavke, pa Web portal, i upišite kod.</p><input name="code" placeholder="Kod" maxlength="8" required><button>Poveži uređaj</button></form>
+<main id="app" hidden><div id="list"></div>
+<form id="edit"><input name="id" type="hidden"><input name="name" placeholder="Naziv"><input name="source" placeholder="M3U link ili Xtream server" required><input name="user" placeholder="Xtream korisnik (prazno za M3U)"><input name="password" type="password" placeholder="Xtream lozinka"><button>Sačuvaj listu</button> <button type="reset">Očisti</button></form>
+<button id="out">Odjavi se</button></main>
+<script>
+const $ = id => document.getElementById(id);
+let token = localStorage.getItem("t");
+async function api(path, body) {
+  const r = await fetch("/api/" + path, { method: body ? "POST" : "GET", headers: { authorization: "Bearer " + token }, body: body && JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) show(false);
+  $("msg").textContent = r.ok ? "" : d.error || "Povežite uređaj ponovo.";
+  if (!r.ok) throw 0;
+  return d;
+}
+function show(on) { $("app").hidden = !on; $("pair").hidden = on; }
+function button(text, run) { const b = document.createElement("button"); b.textContent = text; b.onclick = run; return b; }
+function draw(items) {
+  show(true);
+  $("list").replaceChildren(...items.map(p => {
+    const d = document.createElement("div"); d.className = "c";
+    d.append(p.name + " ", button("Uredi", () => { for (const k of ["id","name","source","user","password"]) $("edit").elements[k].value = p[k]; }), " ",
+      button("Obriši", async () => { if (this.armed === p.id) draw(await api("delete", { id: p.id })); else { this.armed = p.id; $("msg").textContent = "Pritisnite Obriši još jednom za potvrdu."; } }));
+    return d;
+  }));
+}
+$("pair").onsubmit = async e => { e.preventDefault(); token = (await api("pair", Object.fromEntries(new FormData(e.target)))).token; localStorage.setItem("t", token); draw(await api("list")); };
+$("edit").onsubmit = async e => { e.preventDefault(); draw(await api("save", Object.fromEntries(new FormData(e.target)))); e.target.reset(); e.target.elements.id.value = ""; };
+$("edit").onreset = () => $("edit").elements.id.value = "";
+$("out").onclick = () => { localStorage.removeItem("t"); show(false); };
+if (token) api("list").then(draw);
+</script>
