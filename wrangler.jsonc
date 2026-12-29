@@ -1,7 +1,16 @@
 {
   "name": "aapp",
   "compatibility_date": "2026-12-29",
+  "main": "server/worker.js",
   "assets": {
-    "directory": "."
-  }
+    "directory": "public",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "latv",
+      "database_id": "OVDJE_UNESI_ID_BAZE"
+    }
+  ]
 }
