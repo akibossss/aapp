@@ -1,5 +1,5 @@
 {
-  "name": "aapp",
+  "name": "la-tv-2",
   "compatibility_date": "2026-12-29",
   "main": "server/worker.js",
   "assets": {
