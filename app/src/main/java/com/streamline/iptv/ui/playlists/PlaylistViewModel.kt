@@ -63,7 +63,7 @@ class PlaylistViewModel(app: Application) : AndroidViewModel(app) {
 
     private val guide = HashMap<String, Pair<Long, String>>()
     suspend fun nowPlaying(c: Channel): String {
-        if (c.kind != Kind.LIVE || selected?.type != SourceType.XTREAM) return ""
+        if (c.kind != Kind.LIVE || selected?.let(::asXtream) == null) return ""
         val key = "${selected?.id}|${c.id}"
         guide[key]?.let { if (System.currentTimeMillis() - it.first < 300_000) return it.second }
         delay(300) // Skips rows that only scroll past.
@@ -89,14 +89,22 @@ class PlaylistViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun schedule(channel: Channel): List<Pair<Long, String>> {
         val p = selected ?: return emptyList()
-        if (p.type != SourceType.XTREAM || channel.kind != Kind.LIVE) return emptyList()
-        return withContext(Dispatchers.IO) { runCatching { loader.schedule(p, channel) }.getOrDefault(emptyList()) }
+        if (channel.kind != Kind.LIVE) return emptyList()
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val login = asXtream(p)
+                // M3U channel ids are tvg-ids; Xtream ids are stream numbers.
+                val rows = if (login != null) runCatching { loader.schedule(login, channel) }.getOrDefault(emptyList()) else emptyList()
+                rows.ifEmpty { loader.xmltv(channel) }
+            }.getOrDefault(emptyList())
+        }
     }
 
     suspend fun epg(channel: Channel): String {
         val p = selected ?: return ""
-        if (p.type != SourceType.XTREAM || channel.kind != Kind.LIVE) return ""
-        return withContext(Dispatchers.IO) { runCatching { loader.epg(p, channel) }.getOrDefault("") }
+        val login = asXtream(p) ?: return ""
+        if (channel.kind != Kind.LIVE) return ""
+        return withContext(Dispatchers.IO) { runCatching { loader.epg(login, channel) }.getOrDefault("") }
     }
 
     init { serbian.value = prefs.getBoolean("serbian", false) }

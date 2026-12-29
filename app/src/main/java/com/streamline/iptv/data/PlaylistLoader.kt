@@ -1,5 +1,10 @@
 package com.streamline.iptv.data
 
+import android.util.Xml
+import java.io.BufferedInputStream
+import java.util.zip.GZIPInputStream
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.xmlpull.v1.XmlPullParser
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
@@ -32,7 +37,23 @@ private fun kindOf(name: String, url: String): Kind {
     }
 }
 
-fun parseM3u(lines: Sequence<String>): List<Channel> {
+private val tvgRegex = Regex("tvg-id=\"([^\"]*)\"")
+private val guideRegex = Regex("(?:url-tvg|x-tvg-url)=\"([^\",]*)")
+
+/** An Xtream M3U link (get.php) is read through the Xtream API, which also provides the guide. */
+fun asXtream(p: Playlist): Playlist? {
+    if (p.type == SourceType.XTREAM) return p
+    if (p.type != SourceType.URL) return null
+    val url = p.source.toHttpUrlOrNull() ?: return null
+    if (url.pathSegments.last() != "get.php") return null
+    val user = url.queryParameter("username") ?: return null
+    val password = url.queryParameter("password") ?: return null
+    val server = url.newBuilder().query(null).removePathSegment(url.pathSize - 1).build().toString()
+    return Playlist(p.id, p.name, SourceType.XTREAM, server, user, password)
+}
+
+fun parseM3u(lines: Sequence<String>, onGuide: (String) -> Unit = {}): List<Channel> {
+    var tvg = ""
     val result = mutableListOf<Channel>()
     var name: String? = null
     var group = ""
@@ -40,14 +61,16 @@ fun parseM3u(lines: Sequence<String>): List<Channel> {
     for (raw in lines) {
         val line = raw.trim()
         when {
+            line.startsWith("#EXTM3U") -> guideRegex.find(line)?.let { onGuide(it.groupValues[1]) }
             line.startsWith("#EXTINF") -> {
+                tvg = tvgRegex.find(line)?.groupValues?.get(1).orEmpty()
                 group = groupRegex.find(line)?.groupValues?.get(1).orEmpty()
                 logo = logoRegex.find(line)?.groupValues?.get(1).orEmpty()
                 name = line.replace(attributeRegex, "").substringAfter(',').trim()
             }
             line.startsWith("#EXTGRP:") -> group = line.substringAfter(':').trim()
             line.isNotEmpty() && !line.startsWith("#") && name != null -> {
-                result += Channel(name.ifEmpty { "Channel ${result.size + 1}" }, line, group.ifEmpty { "Other" }, logo, kindOf(name, line))
+                result += Channel(name.ifEmpty { "Channel ${result.size + 1}" }, line, group.ifEmpty { "Other" }, logo, kindOf(name, line), tvg)
                 name = null
                 group = ""
             }
@@ -59,12 +82,58 @@ fun parseM3u(lines: Sequence<String>): List<Channel> {
 class PlaylistLoader(private val context: Context) {
     private val client = OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build()
 
+    private var guideUrl = ""
+    private var guide: Map<String, List<Pair<Long, String>>>? = null
+
     /** Blocking; call on Dispatchers.IO. */
-    fun load(p: Playlist): List<Channel> = when (p.type) {
-        SourceType.FILE -> context.contentResolver.openInputStream(Uri.parse(p.source))!!
-            .bufferedReader().useLines(::parseM3u)
-        SourceType.URL -> fetch(p.source.toHttpUrl()) { body -> body.charStream().buffered().useLines(::parseM3u) }
-        SourceType.XTREAM -> xtream(p)
+    fun load(p: Playlist): List<Channel> {
+        guideUrl = ""
+        guide = null
+        val read = { lines: Sequence<String> -> parseM3u(lines) { guideUrl = it } }
+        if (p.type == SourceType.FILE) {
+            return context.contentResolver.openInputStream(Uri.parse(p.source))!!.bufferedReader().useLines(read)
+        }
+        val login = asXtream(p)
+        if (login != null) {
+            val result = runCatching { xtream(login) }
+            // A get.php link still works as a plain list if the API is blocked.
+            if (p.type == SourceType.XTREAM || result.isSuccess) return result.getOrThrow()
+        }
+        return fetch(p.source.toHttpUrl()) { body -> body.charStream().buffered().useLines(read) }
+    }
+
+    /** Programmes that haven’t ended, from the XMLTV file named in the M3U header. */
+    @Synchronized
+    fun xmltv(channel: Channel): List<Pair<Long, String>> {
+        if (guideUrl.isEmpty() || channel.id.isEmpty()) return emptyList()
+        val all = guide ?: fetch(guideUrl.toHttpUrl()) { body ->
+            val input = BufferedInputStream(body.byteStream())
+            input.mark(2)
+            val zipped = input.read() == 0x1f && input.read() == 0x8b
+            input.reset()
+            val xml = Xml.newPullParser()
+            xml.setInput(if (zipped) GZIPInputStream(input) else input, null)
+            val format = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US)
+            val now = System.currentTimeMillis()
+            val result = HashMap<String, MutableList<Pair<Long, String>>>()
+            var id = ""
+            var start = 0L
+            var wanted = false
+            while (xml.next() != XmlPullParser.END_DOCUMENT) {
+                if (xml.eventType != XmlPullParser.START_TAG) continue
+                if (xml.name == "programme") {
+                    id = xml.getAttributeValue(null, "channel").orEmpty()
+                    start = runCatching { format.parse(xml.getAttributeValue(null, "start"))!!.time }.getOrDefault(0L)
+                    val stop = runCatching { format.parse(xml.getAttributeValue(null, "stop"))!!.time }.getOrDefault(0L)
+                    wanted = stop > now
+                } else if (xml.name == "title" && wanted) {
+                    result.getOrPut(id) { mutableListOf() }.add(start / 1000 to xml.nextText())
+                    wanted = false
+                }
+            }
+            result
+        }.also { guide = it }
+        return all[channel.id].orEmpty().sortedBy { it.first }.take(30)
     }
 
     private fun <T> fetch(url: HttpUrl, read: (ResponseBody) -> T): T =
@@ -108,7 +177,8 @@ class PlaylistLoader(private val context: Context) {
             runCatching { section(p, Kind.MOVIE, "get_vod_categories", "get_vod_streams") }.getOrDefault(emptyList()) +
             runCatching { section(p, Kind.SERIES, "get_series_categories", "get_series") }.getOrDefault(emptyList())
 
-    fun episodes(p: Playlist, series: Channel): List<Channel> {
+    fun episodes(playlist: Playlist, series: Channel): List<Channel> {
+        val p = asXtream(playlist) ?: playlist
         val seasons = JSONObject(api(p, "get_series_info", "series_id" to series.id)).getJSONObject("episodes")
         return seasons.keys().asSequence().sortedBy { it.toIntOrNull() ?: 0 }.flatMap { season ->
             seasons.getJSONArray(season).objects().map {

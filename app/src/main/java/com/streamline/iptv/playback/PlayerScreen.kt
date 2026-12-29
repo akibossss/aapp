@@ -15,7 +15,7 @@ import java.util.Locale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.media3.exoplayer.DefaultLoadControl
 import com.streamline.iptv.ui.t
@@ -127,6 +127,8 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
                 PlayerView(ctx).apply {
                     keepScreenOn = true
                     setShowSubtitleButton(true)
+                    // Full screen sits in the player’s own control bar.
+                    setFullscreenButtonClickListener { expanded = !expanded }
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controls = it == View.VISIBLE })
                     val swipes = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
                         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
@@ -146,20 +148,13 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button({ step(-1) }) { Text(t("‹ Prev", "‹ Prethodni")) }
                 Text(channel.name, Modifier.weight(1f).padding(horizontal = 8.dp), color = Color.White)
+                if (channel.kind != Kind.SERIES) IconButton({ vm.toggleFavorite(channel) }) {
+                    Icon(if (vm.isFavorite(channel)) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = t("Favorite", "Omiljeni"), tint = Color(0xFFFF4D6D))
+                }
                 Button({ step(1) }) { Text(t("Next ›", "Sledeći ›")) }
             }
         }
-        if (controls && channel.kind != Kind.SERIES) FilledTonalIconButton(
-            { vm.toggleFavorite(channel) },
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 8.dp, bottom = 56.dp).size(48.dp),
-        ) {
-            Icon(if (vm.isFavorite(channel)) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = t("Favorite", "Omiljeni"), tint = Color(0xFFFF4D6D))
-        }
-        if (controls && live) Button(
-            { expanded = !expanded },
-            Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 8.dp, bottom = 56.dp),
-        ) { Text(if (expanded) t("Exit full screen", "Izađi iz punog ekrana") else t("⛶ Full screen", "⛶ Cijeli ekran")) }
         failed?.let {
             Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(t("Can’t play this channel ($it)", "Kanal ne može da se pusti ($it)"), color = Color.White)
