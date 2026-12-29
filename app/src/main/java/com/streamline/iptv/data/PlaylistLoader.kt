@@ -118,6 +118,17 @@ class PlaylistLoader(private val context: Context) {
         }.toList()
     }
 
+    /** Programme list as (start in Unix seconds, title); Xtream only. */
+    fun schedule(p: Playlist, channel: Channel): List<Pair<Long, String>> {
+        val url = p.source.toHttpUrl().newBuilder().addPathSegment("player_api.php")
+            .addQueryParameter("username", p.user).addQueryParameter("password", p.password)
+            .addQueryParameter("action", "get_short_epg").addQueryParameter("stream_id", channel.id)
+            .addQueryParameter("limit", "30").build()
+        return JSONObject(fetch(url) { it.string() }).getJSONArray("epg_listings").objects().map {
+            it.optLong("start_timestamp") to String(Base64.decode(it.optString("title"), Base64.DEFAULT))
+        }
+    }
+
     /** Current and next programme; Xtream only. */
     fun epg(p: Playlist, channel: Channel): String {
         val time = SimpleDateFormat("HH:mm", Locale.getDefault())

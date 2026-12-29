@@ -1,5 +1,17 @@
 package com.streamline.iptv.playback
 
+import android.app.Activity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -41,7 +53,10 @@ import com.streamline.iptv.data.Channel
 fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
     var controls by remember { mutableStateOf(false) }
     val step by rememberUpdatedState<(Int) -> Unit> { vm.step(it) }
-    val guide by produceState("", channel) { value = ""; value = vm.epg(channel) }
+    val guide by produceState<List<Pair<Long, String>>?>(null, channel) { value = null; value = vm.schedule(channel) }
+    val live = channel.kind == Kind.LIVE
+    var expanded by remember { mutableStateOf(false) }
+    val full = expanded || !live
     val context = LocalContext.current
     var failed by remember(channel) { mutableStateOf<String?>(null) }
     val player = remember(channel) {
@@ -72,19 +87,41 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
         player.play()
         onStopOrDispose { player.stop() }
     }
-    BackHandler(onBack = vm::stop)
+    BackHandler { if (expanded) expanded = false else vm.stop() }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent {
+    val window = (LocalContext.current as? Activity)?.window
+    DisposableEffect(full) {
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        if (full) {
+            bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).then(if (full) Modifier else Modifier.safeDrawingPadding()).onPreviewKeyEvent {
         val delta = when (it.key) {
             Key.ChannelUp, Key.MediaNext -> 1
             Key.ChannelDown, Key.MediaPrevious -> -1
-            Key.DirectionUp -> if (controls) 0 else 1
-            Key.DirectionDown -> if (controls) 0 else -1
+            Key.DirectionUp -> if (controls || !full) 0 else 1
+            Key.DirectionDown -> if (controls || !full) 0 else -1
             else -> 0
         }
         if (delta != 0 && it.type == KeyEventType.KeyDown) step(delta)
         delta != 0
     }) {
+        val landscape = maxWidth > maxHeight
+        val videoSize = when {
+            full -> Modifier.fillMaxSize()
+            landscape -> Modifier.fillMaxWidth(0.55f).fillMaxHeight().align(Alignment.CenterStart)
+            else -> Modifier.fillMaxWidth().fillMaxHeight(0.45f).align(Alignment.TopCenter)
+        }
+        if (!full) {
+            val panel = if (landscape) Modifier.fillMaxWidth(0.45f).fillMaxHeight().align(Alignment.CenterEnd)
+                else Modifier.fillMaxWidth().fillMaxHeight(0.55f).align(Alignment.BottomCenter)
+            GuidePanel(channel.name, guide, panel)
+        }
+        Box(videoSize) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -111,20 +148,45 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
                 Text(channel.name, Modifier.weight(1f).padding(horizontal = 8.dp), color = Color.White)
                 Button({ step(1) }) { Text(t("Next ›", "Sledeći ›")) }
             }
-            if (guide.isNotEmpty()) Text(guide, color = Color.White)
         }
         if (controls && channel.kind != Kind.SERIES) FilledTonalIconButton(
             { vm.toggleFavorite(channel) },
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 96.dp).size(56.dp),
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 8.dp, bottom = 56.dp).size(48.dp),
         ) {
             Icon(if (vm.isFavorite(channel)) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 contentDescription = t("Favorite", "Omiljeni"), tint = Color(0xFFFF4D6D))
         }
+        if (controls && live) Button(
+            { expanded = !expanded },
+            Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 8.dp, bottom = 56.dp),
+        ) { Text(if (expanded) t("Exit full screen", "Izađi iz punog ekrana") else t("⛶ Full screen", "⛶ Cijeli ekran")) }
         failed?.let {
             Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(t("Can’t play this channel ($it)", "Kanal ne može da se pusti ($it)"), color = Color.White)
                 Button({ failed = null; player.prepare() }) { Text(t("Try again", "Pokušaj ponovo")) }
             }
+        }
+    }
+}
+}
+
+@Composable
+private fun GuidePanel(name: String, guide: List<Pair<Long, String>>?, modifier: Modifier) {
+    val now = System.currentTimeMillis() / 1000
+    val current = guide?.indexOfLast { it.first <= now } ?: -1
+    val rows = guide?.drop(maxOf(current, 0)).orEmpty()
+    val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    LazyColumn(modifier.background(Color(0xFF121A2D)).padding(horizontal = 16.dp)) {
+        item { Text(name, Modifier.padding(vertical = 12.dp), color = Color(0xFFFFB547), fontSize = 20.sp) }
+        if (guide == null) item { CircularProgressIndicator() }
+        else if (rows.isEmpty()) item { Text(t("No programme information.", "Nema podataka o programu."), color = Color.White) }
+        itemsIndexed(rows) { index, row ->
+            val playingNow = index == 0 && current >= 0
+            Text(
+                "${time.format(Date(row.first * 1000))}   ${row.second}",
+                Modifier.fillMaxWidth().focusable().padding(vertical = 8.dp),
+                color = if (playingNow) Color(0xFFFFB547) else Color.White,
+            )
         }
     }
 }

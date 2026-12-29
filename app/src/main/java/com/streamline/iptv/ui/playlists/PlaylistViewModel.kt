@@ -87,6 +87,12 @@ class PlaylistViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun schedule(channel: Channel): List<Pair<Long, String>> {
+        val p = selected ?: return emptyList()
+        if (p.type != SourceType.XTREAM || channel.kind != Kind.LIVE) return emptyList()
+        return withContext(Dispatchers.IO) { runCatching { loader.schedule(p, channel) }.getOrDefault(emptyList()) }
+    }
+
     suspend fun epg(channel: Channel): String {
         val p = selected ?: return ""
         if (p.type != SourceType.XTREAM || channel.kind != Kind.LIVE) return ""
