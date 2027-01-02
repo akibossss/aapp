@@ -11,7 +11,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Adresa tvog Cloudflare Workera, bez kose crte na kraju. */
-const val PORTAL_URL = "https://la-tv-2.radeticaleksa4.workers.dev"
+const val PORTAL_URL = "https://app.latv.workers.dev"
 
 class PortalReply(val code: String, val blocked: Boolean, val playlists: List<Playlist>)
 
