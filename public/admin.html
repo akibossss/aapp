@@ -12,9 +12,16 @@ async function load(body) {
     const e = document.createElement("div"), b = document.createElement("button"); e.className = "c";
     b.textContent = d.blocked ? "Odblokiraj" : "Blokiraj";
     b.onclick = () => load({ id: d.id, blocked: !d.blocked });
-    e.append(`${d.name} · ${d.tv ? "TV" : "telefon"} · v${d.version} · ${new Date(d.seen).toLocaleString()} · liste (${d.playlists.length}): ${d.playlists.join(", ")} `, b);
+    e.append(`${d.name} · ${d.tv ? "TV" : "telefon"} · v${d.version} · ${new Date(d.seen).toLocaleString()} ${d.playing ? " · ▶ gleda: " + d.playing : ""} `, b);
+    for (const l of d.playlists) {
+      const row = document.createElement("div"), x = document.createElement("button");
+      x.textContent = "Ukloni listu";
+      x.onclick = () => { if (x.armed) load({ id: d.id, list: l.id }); else { x.armed = true; x.textContent = "Potvrdi uklanjanje"; } };
+      row.append(l.label + " ", x); e.append(row);
+    }
     return e;
   }));
 }
-$("f").onsubmit = e => { e.preventDefault(); load(); };
+let timer;
+$("f").onsubmit = e => { e.preventDefault(); load(); clearInterval(timer); timer = setInterval(() => load(), 30000); };
 </script>

@@ -91,10 +91,11 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel, isTv: Boolean) {
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) { failed = error.errorCodeName }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { vm.playing(if (isPlaying) channel.name else "") }
             override fun onPlayWhenReadyChanged(value: Boolean, reason: Int) { playWhenReady = value }
         }
         player.addListener(listener)
-        onDispose { player.release() }
+        onDispose { vm.playing(""); player.release() }
     }
     LifecycleStartEffect(player) {
         player.prepare()

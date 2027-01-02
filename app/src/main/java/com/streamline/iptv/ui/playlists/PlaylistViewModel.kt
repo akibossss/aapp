@@ -116,7 +116,7 @@ class PlaylistViewModel(app: Application) : AndroidViewModel(app) {
 
     fun syncPortal(pair: Boolean = false) {
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { portal.sync(pair) } }.onSuccess { reply ->
+            runCatching { withContext(Dispatchers.IO) { portal.sync(pair, nowPlaying) } }.onSuccess { reply ->
                 if (pair) portalCode = reply.code
                 portalStatus = if (reply.blocked) t("This device is blocked.", "Ovaj uređaj je blokiran.")
                     else t("Synced.", "Sinhronizovano.")
@@ -138,8 +138,23 @@ class PlaylistViewModel(app: Application) : AndroidViewModel(app) {
         } else if (current == null || key(next) != key(current)) select(next)
     }
 
+    private var nowPlaying = ""
+    fun playing(name: String) {
+        if (name == nowPlaying) return
+        nowPlaying = name
+        if (portal.enabled) syncPortal()
+    }
+
     // Nothing is sent until the user turns the portal on.
-    init { if (portal.enabled) syncPortal() }
+    // Syncs every minute, so removed lists disappear and the admin sees what is playing.
+    init {
+        viewModelScope.launch {
+            while (true) {
+                if (portal.enabled) syncPortal()
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+    }
 
     fun add(p: Playlist) {
         playlists = playlists + p

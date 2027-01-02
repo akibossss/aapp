@@ -20,13 +20,13 @@ class WebPortal(private val context: Context) {
     private val client = OkHttpClient()
     val enabled get() = prefs.contains("token")
 
-    fun sync(pair: Boolean): PortalReply {
+    fun sync(pair: Boolean, playing: String): PortalReply {
         val token = prefs.getString("token", null) ?: (UUID.randomUUID().toString() + UUID.randomUUID())
             .also { prefs.edit().putString("token", it).apply() }
         val body = JSONObject().put("name", "${Build.MANUFACTURER} ${Build.MODEL}")
             .put("tv", context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
             .put("version", context.packageManager.getPackageInfo(context.packageName, 0).versionName)
-            .put("pair", pair)
+            .put("pair", pair).put("playing", playing)
         val request = Request.Builder().url("$PORTAL_URL/api/device").header("Authorization", "Bearer $token")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         client.newCall(request).execute().use {

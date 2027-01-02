@@ -22,7 +22,10 @@ const init = db => ready ||= db.batch([
   "CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, name TEXT, tv INT, version TEXT, seen INT, blocked INT DEFAULT 0, code TEXT, expires INT)",
   "CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, device TEXT, expires INT)",
   "CREATE TABLE IF NOT EXISTS playlists(id TEXT PRIMARY KEY, device TEXT, name TEXT, host TEXT, data TEXT, updated INT)",
-].map(q => db.prepare(q))).catch(e => { ready = null; throw e; });
+].map(q => db.prepare(q)))
+  // Added later; fails harmlessly once the columns exist.
+  .then(() => Promise.all(["playing TEXT", "playing_at INT"].map(c => db.prepare("ALTER TABLE devices ADD COLUMN " + c).run().catch(() => {}))))
+  .catch(e => { ready = null; throw e; });
 
 export default {
   async fetch(req, env) {
@@ -42,6 +45,7 @@ export default {
       await db("INSERT INTO devices(id,name,tv,version,seen) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET name=?2,tv=?3,version=?4,seen=?5",
         id, text(body.name, 60), body.tv ? 1 : 0, text(body.version, 20), now).run();
       if ((await db("SELECT blocked FROM devices WHERE id=?", id).first()).blocked) return json({ blocked: true, playlists: [] });
+      await db("UPDATE devices SET playing=?, playing_at=? WHERE id=?", text(body.playing, 120), now, id).run();
       let code;
       if (body.pair) {
         const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -59,10 +63,11 @@ export default {
     }
     if (path.startsWith("/api/admin")) {
       if (await sha(token) !== await sha(env.ADMIN_KEY)) return json({}, 401);
-      if (req.method === "POST") await db("UPDATE devices SET blocked=? WHERE id=?", body.blocked ? 1 : 0, text(body.id, 64)).run();
-      const d = (await db("SELECT id,name,tv,version,seen,blocked FROM devices ORDER BY seen DESC LIMIT 500").all()).results;
-      const p = (await db("SELECT device,name,host FROM playlists").all()).results;
-      return json(d.map(x => ({ ...x, playlists: p.filter(l => l.device === x.id).map(l => `${l.name} (${l.host})`) })));
+      if (req.method === "POST" && body.list) await db("DELETE FROM playlists WHERE id=? AND device=?", text(body.list, 40), text(body.id, 64)).run();
+      else if (req.method === "POST") await db("UPDATE devices SET blocked=? WHERE id=?", body.blocked ? 1 : 0, text(body.id, 64)).run();
+      const d = (await db("SELECT id,name,tv,version,seen,blocked,playing,playing_at FROM devices ORDER BY seen DESC LIMIT 500").all()).results;
+      const p = (await db("SELECT id,device,name,host FROM playlists").all()).results;
+      return json(d.map(x => ({ ...x, playing: now - x.playing_at < 150000 ? x.playing : "", playlists: p.filter(l => l.device === x.id).map(l => ({ id: l.id, label: `${l.name} (${l.host})` })) })));
     }
     const s = await db("SELECT device FROM sessions JOIN devices ON devices.id=device WHERE token=? AND sessions.expires>? AND blocked=0", await sha(token), now).first();
     if (!s) return json({}, 401);
