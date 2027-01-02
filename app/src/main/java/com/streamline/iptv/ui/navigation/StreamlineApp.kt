@@ -41,7 +41,7 @@ fun StreamlineApp(isTv: Boolean) {
 
     val vm: PlaylistViewModel = viewModel()
     vm.playing?.let { channel ->
-        PlayerScreen(channel, vm)
+        PlayerScreen(channel, vm, isTv)
         return
     }
 

@@ -13,6 +13,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 
 /** Visible D-pad focus. Apply BEFORE clickable/selectable. */
@@ -23,4 +26,18 @@ fun Modifier.focusHighlight(shape: Shape): Modifier = composed {
     onFocusChanged { focused = it.hasFocus }
         .scale(scale)
         .border(3.dp, color, shape)
+}
+
+/** Lets the remote's up and down leave a text field. */
+fun Modifier.dpadExit(): Modifier = composed {
+    val focus = LocalFocusManager.current
+    onPreviewKeyEvent {
+        val direction = when (it.key) {
+            Key.DirectionUp -> FocusDirection.Up
+            Key.DirectionDown -> FocusDirection.Down
+            else -> return@onPreviewKeyEvent false
+        }
+        if (it.type == KeyEventType.KeyDown) focus.moveFocus(direction)
+        true
+    }
 }

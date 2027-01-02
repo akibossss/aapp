@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.streamline.iptv.ui.components.dpadExit
 import com.streamline.iptv.ui.playlists.PlaylistViewModel
 import com.streamline.iptv.ui.t
 
@@ -17,7 +18,7 @@ fun SearchScreen(vm: PlaylistViewModel, openSeries: () -> Unit) {
         else vm.channels.filter { it.name.contains(vm.query.trim(), ignoreCase = true) }.take(200)
     }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        OutlinedTextField(vm.query, { vm.query = it }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(vm.query, { vm.query = it }, Modifier.fillMaxWidth().dpadExit(), singleLine = true,
             label = { Text(t("Search channels, movies and series", "Pretraga kanala, filmova i serija")) })
         if (vm.query.isNotBlank() && results.isEmpty()) Text(t("No results.", "Nema rezultata."))
         LazyColumn {

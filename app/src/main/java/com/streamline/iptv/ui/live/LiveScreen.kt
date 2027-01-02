@@ -36,11 +36,11 @@ fun LiveScreen(vm: PlaylistViewModel, kind: Kind?) {
             vm.selected == null -> Text(t("Add a playlist in Settings.", "Dodajte listu u Podešavanjima."))
             vm.error != null -> {
                 Text(vm.error!!)
-                Button({ vm.selected?.let(vm::select) }) { Text(t("Try again", "Pokušaj ponovo")) }
+                Button({ vm.selected?.let(vm::select) }, Modifier.focusHighlight(RoundedCornerShape(50))) { Text(t("Try again", "Pokušaj ponovo")) }
             }
             kind == Kind.SERIES && series != null -> {
                 BackHandler { vm.openSeries(null) }
-                TextButton({ vm.openSeries(null) }) { Text("‹ ${series.name}") }
+                TextButton({ vm.openSeries(null) }, Modifier.focusHighlight(RoundedCornerShape(50))) { Text("‹ ${series.name}") }
                 val episodes = vm.episodes
                 if (episodes == null) CircularProgressIndicator()
                 else if (episodes.isEmpty()) Text(t("No episodes could be loaded.", "Epizode nisu učitane."))
@@ -55,8 +55,8 @@ fun LiveScreen(vm: PlaylistViewModel, kind: Kind?) {
                     state.requestScrollToItem(0)
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { FilterChip(group == null, { choose(null) }, { Text(t("All", "Sve")) }) }
-                    items(groups) { FilterChip(group == it, { choose(it) }, { Text(it) }) }
+                    item { FilterChip(group == null, { choose(null) }, { Text(t("All", "Sve")) }, Modifier.focusHighlight(RoundedCornerShape(50))) }
+                    items(groups) { FilterChip(group == it, { choose(it) }, { Text(it) }, Modifier.focusHighlight(RoundedCornerShape(50))) }
                 }
                 LazyColumn(state = state) {
                     items(visible) {

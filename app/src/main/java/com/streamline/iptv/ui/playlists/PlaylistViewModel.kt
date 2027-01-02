@@ -110,6 +110,37 @@ class PlaylistViewModel(app: Application) : AndroidViewModel(app) {
     init { serbian.value = prefs.getBoolean("serbian", false) }
     init { (playlists.find { it.id == prefs.getString("selected", null) } ?: playlists.firstOrNull())?.let(::select) }
 
+    private val portal = WebPortal(app)
+    var portalCode by mutableStateOf(""); private set
+    var portalStatus by mutableStateOf(""); private set
+
+    fun syncPortal(pair: Boolean = false) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { portal.sync(pair) } }.onSuccess { reply ->
+                if (pair) portalCode = reply.code
+                portalStatus = if (reply.blocked) t("This device is blocked.", "Ovaj uređaj je blokiran.")
+                    else t("Synced.", "Sinhronizovano.")
+                apply(reply.playlists)
+            }.onFailure { portalStatus = t("The portal is not reachable.", "Portal nije dostupan.") }
+        }
+    }
+
+    private fun apply(remote: List<Playlist>) {
+        fun key(p: Playlist) = listOf(p.id, p.name, p.source, p.user, p.password)
+        val old = playlists.filter { it.id.startsWith("web-") }
+        if (old.map(::key) == remote.map(::key)) return
+        val current = selected
+        playlists = playlists.filterNot { it.id.startsWith("web-") } + remote
+        store.save(playlists)
+        val next = playlists.find { it.id == current?.id } ?: playlists.firstOrNull()
+        if (next == null) {
+            job?.cancel(); selected = null; channels = emptyList(); loading = false; error = null
+        } else if (current == null || key(next) != key(current)) select(next)
+    }
+
+    // Nothing is sent until the user turns the portal on.
+    init { if (portal.enabled) syncPortal() }
+
     fun add(p: Playlist) {
         playlists = playlists + p
         store.save(playlists)

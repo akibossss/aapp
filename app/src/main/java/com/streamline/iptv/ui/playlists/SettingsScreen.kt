@@ -15,9 +15,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.streamline.iptv.ui.components.focusHighlight
+import com.streamline.iptv.ui.components.dpadExit
 import com.streamline.iptv.data.Playlist
 import com.streamline.iptv.data.SourceType
 import java.util.UUID
+import com.streamline.iptv.data.PORTAL_URL
+import kotlinx.coroutines.delay
 
 @Composable
 fun SettingsScreen(vm: PlaylistViewModel, onLoaded: () -> Unit) {
@@ -45,30 +50,43 @@ fun SettingsScreen(vm: PlaylistViewModel, onLoaded: () -> Unit) {
 
     @Composable
     fun Field(value: String, label: String, secret: Boolean = false, change: (String) -> Unit) =
-        OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+        OutlinedTextField(value, change, Modifier.fillMaxWidth().dpadExit(), label = { Text(label) }, singleLine = true,
             visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Switch(vm.dataSaver, vm::updateDataSaver)
+            Switch(vm.dataSaver, vm::updateDataSaver, Modifier.focusHighlight(RoundedCornerShape(50)))
             Text(t("Data saver (up to 480p, if the stream offers it)", "Štednja podataka (do 480p, ako stream to nudi)"))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!serbian.value, { vm.updateLanguage(false) }, { Text("English") })
-            FilterChip(serbian.value, { vm.updateLanguage(true) }, { Text("Srpski") })
+            FilterChip(!serbian.value, { vm.updateLanguage(false) }, { Text("English") }, Modifier.focusHighlight(RoundedCornerShape(50)))
+            FilterChip(serbian.value, { vm.updateLanguage(true) }, { Text("Srpski") }, Modifier.focusHighlight(RoundedCornerShape(50)))
         }
+        Text("Web portal", style = MaterialTheme.typography.titleLarge)
+        Text(t("Turning this on sends the device model, app version and playlists added on the portal to the server.",
+            "Uključivanjem se serveru šalju model uređaja, verzija aplikacije i liste dodane preko portala."))
+        Button({ vm.syncPortal(pair = true) }, Modifier.focusHighlight(RoundedCornerShape(50))) {
+            Text(t("Connect / sync", "Poveži / sinhronizuj"))
+        }
+        if (vm.portalCode.isNotEmpty()) {
+            Text("$PORTAL_URL/portal")
+            Text(t("Code: ", "Kod: ") + vm.portalCode, style = MaterialTheme.typography.headlineMedium)
+            // Picks up playlists while the user is typing them on the portal.
+            LaunchedEffect(vm.portalCode) { repeat(60) { delay(10_000); vm.syncPortal() } }
+        }
+        Text(vm.portalStatus)
         vm.playlists.forEach { p ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ vm.select(p); onLoaded() }, Modifier.weight(1f)) { Text(p.name) }
-                TextButton({ vm.remove(p) }) { Text(t("Delete", "Obriši")) }
+                OutlinedButton({ vm.select(p); onLoaded() }, Modifier.weight(1f).focusHighlight(RoundedCornerShape(50))) { Text(p.name) }
+                TextButton({ vm.remove(p) }, Modifier.focusHighlight(RoundedCornerShape(50))) { Text(t("Delete", "Obriši")) }
             }
         }
         vm.selected?.let { p -> PlaylistDetails(p) { vm.select(p) } }
         Text(t("Buffer (raise it if the picture stutters)", "Bafer (povećajte ako slika secka)"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(t("Small", "Mali"), t("Normal", "Normalan"), t("Large", "Veliki")).forEachIndexed { level, label ->
-                FilterChip(vm.buffer == level, { vm.updateBuffer(level) }, { Text(label) })
+                FilterChip(vm.buffer == level, { vm.updateBuffer(level) }, { Text(label) }, Modifier.focusHighlight(RoundedCornerShape(50)))
             }
         }
         Text(t("Add playlist", "Dodaj listu"), style = MaterialTheme.typography.titleLarge)
@@ -76,11 +94,11 @@ fun SettingsScreen(vm: PlaylistViewModel, onLoaded: () -> Unit) {
         Field(address, t("M3U link or Xtream server", "M3U link ili Xtream server")) { address = it }
         Field(user, t("Xtream username", "Xtream korisničko ime")) { user = it }
         Field(password, t("Xtream password", "Xtream lozinka"), secret = true) { password = it }
-        Button({
+        Button(modifier = Modifier.focusHighlight(RoundedCornerShape(50)), onClick = {
             if (address.isBlank()) message = t("Enter a link or server address.", "Unesite link ili adresu servera.")
             else add(if (user.isBlank()) SourceType.URL else SourceType.XTREAM, webAddress())
         }) { Text(t("Add from link or Xtream", "Dodaj preko linka ili Xtream-a")) }
-        OutlinedButton({
+        OutlinedButton(modifier = Modifier.focusHighlight(RoundedCornerShape(50)), onClick = {
             runCatching { picker.launch(arrayOf("*/*")) }
                 .onFailure { message = t("This device has no file picker.", "Uređaj nema birač fajlova.") }
         }) { Text(t("Import M3U file", "Uvezi M3U fajl")) }
@@ -104,10 +122,10 @@ private fun PlaylistDetails(p: Playlist, refresh: () -> Unit) {
                 }
             }
             Row {
-                if (p.type != SourceType.FILE) TextButton({ reveal = !reveal }) {
+                if (p.type != SourceType.FILE) TextButton({ reveal = !reveal }, Modifier.focusHighlight(RoundedCornerShape(50))) {
                     Text(if (reveal) t("Hide", "Sakrij") else t("Show", "Prikaži"))
                 }
-                TextButton(refresh) { Text(t("Refresh list", "Osveži listu")) }
+                TextButton(refresh, Modifier.focusHighlight(RoundedCornerShape(50))) { Text(t("Refresh list", "Osveži listu")) }
             }
         }
     }

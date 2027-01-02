@@ -2,6 +2,12 @@ package com.streamline.iptv.playback
 
 import android.app.Activity
 import androidx.compose.foundation.focusable
+import android.view.ViewGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.streamline.iptv.ui.components.focusHighlight
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,7 +56,7 @@ import androidx.media3.ui.PlayerView
 import com.streamline.iptv.data.Channel
 
 @Composable
-fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
+fun PlayerScreen(channel: Channel, vm: PlaylistViewModel, isTv: Boolean) {
     var controls by remember { mutableStateOf(false) }
     val step by rememberUpdatedState<(Int) -> Unit> { vm.step(it) }
     val guide by produceState<List<Pair<Long, String>>?>(null, channel) { value = null; value = vm.schedule(channel) }
@@ -58,6 +64,12 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
     var expanded by remember { mutableStateOf(false) }
     val full = expanded || !live
     val context = LocalContext.current
+    // TV only: visibility of our own controls in full screen.
+    var shown by remember { mutableStateOf(false) }
+    var presses by remember { mutableIntStateOf(0) }
+    val mainFocus = remember { FocusRequester() }
+    val idleFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     var failed by remember(channel) { mutableStateOf<String?>(null) }
     val player = remember(channel) {
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -75,9 +87,11 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
                 setMediaItem(MediaItem.fromUri(channel.url))
             }
     }
+    var playWhenReady by remember(player) { mutableStateOf(true) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) { failed = error.errorCodeName }
+            override fun onPlayWhenReadyChanged(value: Boolean, reason: Int) { playWhenReady = value }
         }
         player.addListener(listener)
         onDispose { player.release() }
@@ -87,7 +101,29 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
         player.play()
         onStopOrDispose { player.stop() }
     }
-    BackHandler { if (expanded) expanded = false else vm.stop() }
+    BackHandler {
+        when {
+            isTv && full && shown -> shown = false
+            expanded -> expanded = false
+            else -> vm.stop()
+        }
+    }
+    val tvBar = isTv && (!full || shown)
+    if (isTv) {
+        LaunchedEffect(full, shown, failed != null) {
+            withFrameNanos { }
+            runCatching {
+                when {
+                    failed != null -> retryFocus
+                    tvBar -> mainFocus
+                    else -> idleFocus
+                }.requestFocus()
+            }
+        }
+        LaunchedEffect(full, shown, presses, playWhenReady) {
+            if (full && shown && playWhenReady) { delay(6_000); shown = false }
+        }
+    }
 
     val window = (LocalContext.current as? Activity)?.window
     DisposableEffect(full) {
@@ -100,11 +136,26 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).then(if (full) Modifier else Modifier.safeDrawingPadding()).onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyDown) presses++
+        val barOpen = if (isTv) tvBar else controls
+        if (isTv) {
+            if (it.key == Key.MediaPlayPause) {
+                if (it.type == KeyEventType.KeyDown) { if (player.playWhenReady) player.pause() else player.play() }
+                return@onPreviewKeyEvent true
+            }
+            // Hidden controls: OK, left or right brings them back. Shown on release so OK doesn't also click.
+            val opens = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter ||
+                it.key == Key.DirectionLeft || it.key == Key.DirectionRight
+            if (!barOpen && failed == null && opens) {
+                if (it.type == KeyEventType.KeyUp) shown = true
+                return@onPreviewKeyEvent true
+            }
+        }
         val delta = when (it.key) {
             Key.ChannelUp, Key.MediaNext -> 1
             Key.ChannelDown, Key.MediaPrevious -> -1
-            Key.DirectionUp -> if (controls || !full) 0 else 1
-            Key.DirectionDown -> if (controls || !full) 0 else -1
+            Key.DirectionUp -> if (barOpen || !full) 0 else 1
+            Key.DirectionDown -> if (barOpen || !full) 0 else -1
             else -> 0
         }
         if (delta != 0 && it.type == KeyEventType.KeyDown) step(delta)
@@ -126,6 +177,12 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     keepScreenOn = true
+                    if (isTv) {
+                        // The video must never take the remote's focus.
+                        useController = false
+                        isFocusable = false
+                        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    }
                     setShowSubtitleButton(true)
                     // Full screen sits in the player’s own control bar.
                     setFullscreenButtonClickListener { expanded = !expanded }
@@ -138,13 +195,21 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
                         }
                     })
                     setOnTouchListener { _, event -> swipes.onTouchEvent(event); false }
-                    post { requestFocus() }
+                    if (!isTv) post { requestFocus() }
                 }
             },
             update = { it.player = player },
             modifier = Modifier.fillMaxSize(),
         )
-        if (controls) Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0x99000000)).safeDrawingPadding().padding(8.dp)) {
+        if (isTv && full && !shown) Box(Modifier.size(1.dp).focusRequester(idleFocus).focusable())
+        if (tvBar) TvControls(
+            player = player, title = channel.name, kind = channel.kind, playing = playWhenReady,
+            favorite = vm.isFavorite(channel), expanded = expanded, mainFocus = mainFocus,
+            step = { step(it) }, toggleFavorite = { vm.toggleFavorite(channel) },
+            toggleFullscreen = { expanded = !expanded; shown = false },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        if (!isTv && controls) Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0x99000000)).safeDrawingPadding().padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button({ step(-1) }) { Text(t("‹ Prev", "‹ Prethodni")) }
                 Text(channel.name, Modifier.weight(1f).padding(horizontal = 8.dp), color = Color.White)
@@ -158,7 +223,7 @@ fun PlayerScreen(channel: Channel, vm: PlaylistViewModel) {
         failed?.let {
             Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(t("Can’t play this channel ($it)", "Kanal ne može da se pusti ($it)"), color = Color.White)
-                Button({ failed = null; player.prepare() }) { Text(t("Try again", "Pokušaj ponovo")) }
+                Button({ failed = null; player.prepare() }, Modifier.focusRequester(retryFocus).focusHighlight(RoundedCornerShape(50))) { Text(t("Try again", "Pokušaj ponovo")) }
             }
         }
     }
@@ -179,7 +244,7 @@ private fun GuidePanel(name: String, guide: List<Pair<Long, String>>?, modifier:
             val playingNow = index == 0 && current >= 0
             Text(
                 "${time.format(Date(row.first * 1000))}   ${row.second}",
-                Modifier.fillMaxWidth().focusable().padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().focusHighlight(RoundedCornerShape(8.dp)).focusable().padding(vertical = 8.dp),
                 color = if (playingNow) Color(0xFFFFB547) else Color.White,
             )
         }
