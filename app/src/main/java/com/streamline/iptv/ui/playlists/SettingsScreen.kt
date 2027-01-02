@@ -64,8 +64,8 @@ fun SettingsScreen(vm: PlaylistViewModel, onLoaded: () -> Unit) {
             FilterChip(serbian.value, { vm.updateLanguage(true) }, { Text("Srpski") }, Modifier.focusHighlight(RoundedCornerShape(50)))
         }
         Text("Web portal", style = MaterialTheme.typography.titleLarge)
-        Text(t("Turning this on sends the device model, app version, the name of the channel being watched and playlists added on the portal to the server.",
-            "Uključivanjem se serveru šalju model uređaja, verzija aplikacije, naziv kanala koji se gleda i liste dodane preko portala."))
+        Text(t("Turning this on sends the device model, app version and playlists added on the portal to the server.",
+            "Uključivanjem se serveru šalju model uređaja, verzija aplikacije i liste dodane preko portala."))
         Button({ vm.syncPortal(pair = true) }, Modifier.focusHighlight(RoundedCornerShape(50))) {
             Text(t("Connect / sync", "Poveži / sinhronizuj"))
         }
